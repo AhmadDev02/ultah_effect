@@ -85,10 +85,7 @@ export function WishBoard() {
   };
 
   return (
-    <section className="wish-panel" aria-labelledby="wish-heading">
-      <h2 id="wish-heading" className="section-heading">
-        Tulis Harapan Ulang Tahun
-      </h2>
+    <section aria-label="Formulir harapan ulang tahun">
 
       <form className="wish-form" onSubmit={handleSubmit} noValidate>
         <div>

@@ -1,6 +1,6 @@
 /**
- * Lightweight Web Audio synthesizer for the birthday music-box chime and interaction sounds.
- * Requires no external audio assets and starts only on explicit user interaction.
+ * Web Audio synthesizer for the birthday melody and interactive game sound effects.
+ * Uses zero external audio files and starts cleanly on user interaction.
  */
 
 interface NoteStep {
@@ -8,7 +8,6 @@ interface NoteStep {
   beats: number;
 }
 
-// "Happy Birthday" melody in F major (Hz, beat length)
 const MELODY_STEPS: NoteStep[] = [
   { freq: 261.63, beats: 0.75 },
   { freq: 261.63, beats: 0.25 },
@@ -42,12 +41,15 @@ const MELODY_STEPS: NoteStep[] = [
 
 export class BirthdayAudioPlayer {
   private ctx: AudioContext | null = null;
-  private timers: number[] = [];
-  private isPlaying = false;
+  private musicTimers: number[] = [];
+  private isPlayingMusic = false;
+  private sfxMuted = false;
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return null;
     if (!this.ctx) {
       this.ctx = new AudioCtx();
@@ -58,15 +60,25 @@ export class BirthdayAudioPlayer {
     return this.ctx;
   }
 
-  private playTone(freq: number, startTime: number, duration: number, volume = 0.14): void {
+  private playTone(
+    freq: number,
+    startTime: number,
+    duration: number,
+    volume = 0.12,
+    type: OscillatorType = 'triangle',
+    endFreq?: number
+  ): void {
     if (!this.ctx) return;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
-    osc.type = 'triangle';
+    osc.type = type;
     osc.frequency.setValueAtTime(freq, startTime);
+    if (endFreq !== undefined) {
+      osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+    }
 
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.025);
+    gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     osc.connect(gain);
@@ -76,37 +88,34 @@ export class BirthdayAudioPlayer {
     osc.stop(startTime + duration + 0.03);
   }
 
-  public playMelody(onEnded: () => void): boolean {
+  public setSfxMuted(muted: boolean): void {
+    this.sfxMuted = muted;
+  }
+
+  public playJump(): void {
+    if (this.sfxMuted) return;
     const ctx = this.ensureContext();
-    if (!ctx) return false;
+    if (!ctx) return;
+    this.playTone(260, ctx.currentTime, 0.16, 0.08, 'sine', 520);
+  }
 
-    this.stop();
-    this.isPlaying = true;
+  public playBounce(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playTone(320, ctx.currentTime, 0.24, 0.1, 'triangle', 760);
+  }
 
-    const beatSeconds = 0.42;
-    let offset = 0.06;
-
-    for (const step of MELODY_STEPS) {
-      const noteTime = ctx.currentTime + offset;
-      const duration = step.beats * beatSeconds;
-      this.playTone(step.freq, noteTime, duration * 0.92, 0.14);
-      // Soft octave shimmer
-      this.playTone(step.freq * 2, noteTime, duration * 0.65, 0.035);
-      offset += duration;
-    }
-
-    const endTimer = window.setTimeout(() => {
-      if (this.isPlaying) {
-        this.isPlaying = false;
-        onEnded();
-      }
-    }, offset * 1000 + 120);
-    this.timers.push(endTimer);
-
-    return true;
+  public playCollect(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.playTone(587.33, ctx.currentTime, 0.11, 0.1, 'triangle');
+    this.playTone(880, ctx.currentTime + 0.07, 0.18, 0.1, 'triangle');
   }
 
   public playSparkle(): void {
+    if (this.sfxMuted) return;
     const ctx = this.ensureContext();
     if (!ctx) return;
     const notes = [523.25, 659.25, 783.99, 1046.5];
@@ -115,19 +124,60 @@ export class BirthdayAudioPlayer {
     });
   }
 
-  public stop(): void {
-    this.isPlaying = false;
-    for (const id of this.timers) {
-      window.clearTimeout(id);
-    }
-    this.timers = [];
-    if (this.ctx && this.ctx.state === 'running') {
-      void this.ctx.suspend();
+  public playVictory(): void {
+    if (this.sfxMuted) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const fanfare = [
+      { f: 523.25, t: 0, d: 0.14 },
+      { f: 659.25, t: 0.13, d: 0.14 },
+      { f: 783.99, t: 0.26, d: 0.14 },
+      { f: 1046.5, t: 0.4, d: 0.45 },
+    ];
+    for (const n of fanfare) {
+      this.playTone(n.f, ctx.currentTime + n.t, n.d, 0.12, 'triangle');
     }
   }
 
+  public playMelody(onEnded: () => void): boolean {
+    const ctx = this.ensureContext();
+    if (!ctx) return false;
+
+    this.stopMusic();
+    this.isPlayingMusic = true;
+
+    const beatSeconds = 0.4;
+    let offset = 0.06;
+
+    for (const step of MELODY_STEPS) {
+      const noteTime = ctx.currentTime + offset;
+      const duration = step.beats * beatSeconds;
+      this.playTone(step.freq, noteTime, duration * 0.92, 0.11, 'triangle');
+      this.playTone(step.freq * 2, noteTime, duration * 0.65, 0.028, 'sine');
+      offset += duration;
+    }
+
+    const endTimer = window.setTimeout(() => {
+      if (this.isPlayingMusic) {
+        this.isPlayingMusic = false;
+        onEnded();
+      }
+    }, offset * 1000 + 120);
+    this.musicTimers.push(endTimer);
+
+    return true;
+  }
+
+  public stopMusic(): void {
+    this.isPlayingMusic = false;
+    for (const id of this.musicTimers) {
+      window.clearTimeout(id);
+    }
+    this.musicTimers = [];
+  }
+
   public dispose(): void {
-    this.stop();
+    this.stopMusic();
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;
